@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>山岳重力波 Mountain Gravity Waves</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0a1410;color:#e9f4ec;line-height:1.55}
+header{padding:28px 18px 8px;max-width:1120px;margin:auto}h1{margin:0;font-size:clamp(26px,5vw,42px)}h1 span{color:#8fe3a8}
+.sub{color:#a8c8b2;max-width:840px}main{max-width:1120px;margin:auto;padding:10px 18px 30px;display:grid;grid-template-columns:330px 1fr;gap:16px}
+@media(max-width:840px){main{grid-template-columns:1fr}}
+.card{background:#10221a;border:1px solid #214636;border-radius:16px;padding:16px}h2{font-size:18px;margin:0 0 12px;color:#8fe3a8}
+label{display:block;font-size:14px;margin:13px 0 3px}label b{float:right;color:#ffd166}
+input[type=range]{width:100%;accent-color:#3ecf72}button,select{background:#173327;color:#e9f4ec;border:1px solid #2c5c44;border-radius:9px;padding:8px 10px;cursor:pointer}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+canvas{width:100%;height:auto;background:#0a1a12;border-radius:12px;border:1px solid #214636;touch-action:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.stat{background:#0b1c13;border:1px solid #1d4030;border-radius:12px;padding:10px}.stat div{font-size:20px;font-weight:700}.stat span{font-size:12px;color:#93b8a2}
+.eq{font-family:ui-monospace,monospace;background:#0b1c13;border-radius:10px;padding:12px;overflow-x:auto;white-space:nowrap;color:#c8f2d4}
+.note{color:#93b8a2;font-size:13px}footer{max-width:1120px;margin:auto;padding:0 18px 34px;color:#7fa28d;font-size:13px}
+.regime{font-size:19px;font-weight:700;color:#ffd166}
+</style></head><body>
+<header><h1>⛰️ 山岳重力波 <span>Mountain Gravity Waves</span></h1>
+<p class="sub">氣流越過山脊激發內重力波。本頁以線性理論求解：將你畫的地形做傅立葉分解，每個波數依 Scorer 參數判斷垂直傳播、衰減或被陷獲（trapped lee waves），在兩層大氣介面做複數振幅匹配，再合成流線場。</p></header>
+<main>
+<section class="card"><h2>風場與穩定度剖面（示意）</h2>
+<label>低層風速 U₁ <b id="v-u1"></b></label><input id="u1" type="range" min="3" max="35" step="0.5" value="12">
+<label>低層浮力頻率 N₁ <b id="v-n1"></b></label><input id="n1" type="range" min="0.004" max="0.025" step="0.001" value="0.012">
+<label>高層風速 U₂ <b id="v-u2"></b></label><input id="u2" type="range" min="3" max="45" step="0.5" value="22">
+<label>高層浮力頻率 N₂ <b id="v-n2"></b></label><input id="n2" type="range" min="0.002" max="0.025" step="0.001" value="0.008">
+<label>層介面高度 H <b id="v-h"></b></label><input id="hlayer" type="range" min="1" max="8" step="0.25" value="3">
+<label>山脊高度 <b id="v-ridge"></b></label><input id="ridge" type="range" min="100" max="2500" step="50" value="900">
+<label>山脊半寬 a <b id="v-width"></b></label><input id="width" type="range" min="2" max="30" step="1" value="8">
+<div class="presets">
+<button data-t="bell">🔔 鐘形山脊</button><button data-t="double">⛰️⛰️ 雙脊</button>
+<button data-t="plateau">🧱 高原</button><button data-t="valley">🏞️ 谷地</button></div>
+<p class="note">✏️ 也可直接在右圖地形上拖曳繪製山形（教學模型：週期邊界、線性、無旋轉、乾燥）。</p>
+<div class="eq">ℓ²(z) = N²/U² − U″/U（Scorer 參數）<br>m² = ℓ² − k²，λ<sub>z</sub> = 2π/m</div>
+<p class="note">k &lt; ℓ：垂直傳播；k &gt; ℓ：消散衰減。低層 ℓ₁ 大、高層 ℓ₂ 小時，波被陷獲在低層形成背風波（rotor 風險區）。</p>
+</section>
+<section>
+<div class="card"><h2>流線與地形（拖曳可改地形）</h2>
+<canvas id="field" width="760" height="460"></canvas>
+<p class="regime" id="regime"></p><p class="note" id="breaking"></p></div>
+<div class="card" style="margin-top:16px"><h2>診斷量</h2><div class="grid">
+<div class="stat"><span>低層 Scorer ℓ₁</span><div id="l1">–</div></div>
+<div class="stat"><span>高層 Scorer ℓ₂</span><div id="l2">–</div></div>
+<div class="stat"><span>主波數垂直波長 λ<sub>z</sub></span><div id="lamz">–</div></div>
+<div class="stat"><span>Froude 數 U/(Nh)</span><div id="froude">–</div></div>
+<div class="stat"><span>最大垂直速度 |w|</span><div id="wmax">–</div></div>
+<div class="stat"><span>動量通量 τ（示意）</span><div id="flux">–</div></div>
+<div class="stat"><span>最大位移梯度 |∂η/∂z|</span><div id="overturn">–</div></div>
+<div class="stat"><span>傳播／陷獲／衰減能量比</span><div id="frac">–</div></div>
+</div></div>
+<div class="card" style="margin-top:16px"><h2>Scorer 參數剖面 ℓ²(z)</h2>
+<canvas id="scorer" width="760" height="240"></canvas>
+<p class="note">兩層常數 ℓ（教學簡化）：介面上下 ℓ 的落差決定陷獲強度。主地形波數 k₀=1/a 以虛線標示；k₀ 介於 ℓ₂ 與 ℓ₁ 之間即陷獲 regime。</p></div>
+</section></main>
+<footer>免責聲明：本網站為非營利教育用途，內容為線性山岳波教學模型與示意範例，未含非線性破碎、濕過程、地轉效應與真實地形資料，不構成航空或登山安全依據；實際飛行與山區活動請依官方氣象與航管資訊。</footer>
+<script>
+"use strict";
+var NX=128, LX=120000; // domain 120 km, periodic
+var terrain=new Float64Array(NX);
+function scorerSquared(N,U,Upp){return N*N/(U*U)-(Upp||0)/U;}
+function verticalWavenumber(l2,k){ // returns {re,im} of m = sqrt(l2-k^2), Im>=0 branch
+  var d=l2-k*k;
+  return d>=0?{re:Math.sqrt(d),im:0}:{re:0,im:Math.sqrt(-d)};
+}
+function regimeOf(l1sq,l2sq,k){
+  var p1=l1sq>k*k, p2=l2sq>k*k;
+  if(p1&&p2)return"propagating"; if(p1&&!p2)return"trapped";
+  if(!p1&&p2)return"upper"; return"evanescent";
+}
+function froude(U,N,h){return U/(N*h);}
+function makeTerrain(kind,height,widthKm){
+  var a=widthKm*1000,h=new Float64Array(NX);
+  for(var i=0;i<NX;i++){var x=(i/NX-0.5)*LX;
+    if(kind==="bell")h[i]=height*a*a/(x*x+a*a);
+    else if(kind==="double"){var x1=x+18000,x2=x-18000;
+      h[i]=height*(0.8*a*a/(x1*x1+a*a)+a*a/(x2*x2+a*a));}
+    else if(kind==="plateau")h[i]=height/(1+Math.exp((Math.abs(x)-a*1.6)/(a*0.35)));
+    else if(kind==="valley")h[i]=height*0.25+height*0.75*Math.pow(Math.abs(x)/(LX/2),2)*0+
+      height*(1-Math.exp(-x*x/(a*a)))*0.9;
+    else h[i]=height*Math.exp(-x*x/(a*a));
+  }
+  return h;
+}
+// complex helpers {re,im}
+function cexp(z){var e=Math.exp(z.re);return{re:e*Math.cos(z.im),im:e*Math.sin(z.im)};}
+function cmul(a,b){return{re:a.re*b.re-a.im*b.im,im:a.re*b.im+a.im*b.re};}
+function cdiv(a,b){var d=b.re*b.re+b.im*b.im;return{re:(a.re*b.re+a.im*b.im)/d,im:(a.im*b.re-a.re*b.im)/d};}
+function dft(h){ // c_j = (1/N) sum h_i exp(-i 2pi j i/N)
+  var N=h.length,out=[];
+  for(var j=0;j<N;j++){var re=0,im=0;
+    for(var i=0;i<N;i++){var a=-2*Math.PI*j*i/N;re+=h[i]*Math.cos(a);im+=h[i]*Math.sin(a);}
+    out.push({re:re/N,im:im/N});}
+  return out;
+}
+function ifftReal(C){ // eta_i = Re sum_j C_j exp(+i 2pi j i/N), radix-2
+  var N=C.length,a=C.map(function(c){return{re:c.re,im:c.im};});
+  for(var i=1,j=0;i<N;i++){var bit=N>>1;
+    for(;j&bit;bit>>=1)j^=bit; j^=bit;
+    if(i<j){var t=a[i];a[i]=a[j];a[j]=t;}}
+  for(var len=2;len<=N;len<<=1){var ang=2*Math.PI/len;
+    for(var i2=0;i2<N;i2+=len)for(var k=0;k<len/2;k++){
+      var wr=Math.cos(ang*k),wi=Math.sin(ang*k);
+      var u=a[i2+k],v=a[i2+k+len/2];
+      var vr=v.re*wr-v.im*wi,vi=v.re*wi+v.im*wr;
+      a[i2+k]={re:u.re+vr,im:u.im+vi};
+      a[i2+k+len/2]={re:u.re-vr,im:u.im-vi};}}
+  return a.map(function(c){return c.re;});
+}
+function transfer(k,o,z){
+  // vertical structure T(z) for unit surface displacement, two-layer matching at H
+  var l1sq=scorerSquared(o.n1,o.u1,0), l2sq=scorerSquared(o.n2,o.u2,0);
+  var m1=verticalWavenumber(l1sq,Math.abs(k)), m2=verticalWavenumber(l2sq,Math.abs(k));
+  var H=o.hlayer*1000;
+  // B = A * exp(2 i m1 H) * (m1-m2)/(m1+m2); A+B=1
+  var im1={re:-m1.im,im:m1.re}; // i*m1
+  var e2=cexp({re:2*im1.re*H,im:2*im1.im*H});
+  var refl=cdiv({re:m1.re-m2.re,im:m1.im-m2.im},{re:m1.re+m2.re,im:m1.im+m2.im});
+  var ratio=cmul(e2,refl); // B/A
+  var A=cdiv({re:1,im:0},{re:1+ratio.re,im:ratio.im});
+  var B=cmul(A,ratio);
+  if(z<=H){
+    var e1=cexp({re:im1.re*z,im:im1.im*z}), e2b=cexp({re:-im1.re*z,im:-im1.im*z});
+    var t1=cmul(A,e1),t2=cmul(B,e2b);return{re:t1.re+t2.re,im:t1.im+t2.im,m1:m1,m2:m2};
+  }
+  var im2={re:-m2.im,im:m2.re};
+  var eH1=cexp({re:im1.re*H,im:im1.im*H}),eH2=cexp({re:-im1.re*H,im:-im1.im*H});
+  var aH=cmul(A,eH1),bH=cmul(B,eH2),etaH={re:aH.re+bH.re,im:aH.im+bH.im};
+  var grow=cexp({re:im2.re*(z-H),im:im2.im*(z-H)});
+  var t=cmul(etaH,grow);return{re:t.re,im:t.im,m1:m1,m2:m2};
+}
+function solve(o,h){
+  o=Object.assign({u1:12,n1:0.012,u2:22,n2:0.008,hlayer:3},o||{});
+  h=h||terrain;
+  var spec=dft(h), l1sq=scorerSquared(o.n1,o.u1,0), l2sq=scorerSquared(o.n2,o.u2,0);
+  var rho=1.1, flux=0, eProp=0,eTrap=0,eEvan=0,eTot=0;
+  for(var j=0;j<NX;j++){
+    var jj=j<=NX/2?j:j-NX, k=2*Math.PI*jj/LX;
+    if(jj===0)continue;
+    var power=spec[j].re*spec[j].re+spec[j].im*spec[j].im;
+    eTot+=power;
+    var reg=regimeOf(l1sq,l2sq,Math.abs(k));
+    if(reg==="propagating")eProp+=power;else if(reg==="trapped")eTrap+=power;else eEvan+=power;
+    var m1=verticalWavenumber(l1sq,Math.abs(k));
+    flux-=rho*o.u1*Math.abs(k)*m1.re*power; // Pa, upward-propagating modes carry negative momentum flux
+  }
+  var k0=1/((o.width||8)*1000);
+  var m0=verticalWavenumber(l1sq,k0);
+  var lamZ=m0.re>0?2*Math.PI/m0.re:Infinity;
+  var hmax=Math.max.apply(null,Array.from(h));
+  // field stats on grid
+  var NZ=41,zmax=12000,eta=[],wmax=0,over=0;
+  for(var zi=0;zi<NZ;zi++){var z=zmax*zi/(NZ-1);
+    var C=[];
+    for(var j2=0;j2<NX;j2++){var jj2=j2<=NX/2?j2:j2-NX;
+      C.push(jj2===0?{re:0,im:0}:cmul(spec[j2],transfer(2*Math.PI*jj2/LX,o,z)));}
+    eta.push(ifftReal(C));}
+  for(var zi2=1;zi2<NZ;zi2++){var dz=zmax/(NZ-1);
+    for(var i2=0;i2<NX;i2++){
+      var dEtaDz=Math.abs(eta[zi2][i2]-eta[zi2-1][i2])/dz;
+      if(dEtaDz>over)over=dEtaDz;
+      var dx=LX/NX, dEtaDx=(eta[zi2][(i2+1)%NX]-eta[zi2][(i2-1+NX)%NX])/(2*dx);
+      var w=Math.abs(o.u1*dEtaDx); if(w>wmax)wmax=w;}}
+  return {l1:Math.sqrt(Math.max(0,l1sq)),l2:Math.sqrt(Math.max(0,l2sq)),l1sq:l1sq,l2sq:l2sq,
+    k0:k0,lambdaZ:lamZ,regime:regimeOf(l1sq,l2sq,k0),froude:froude(o.u1,o.n1,Math.max(1,hmax)),
+    flux:flux,wmax:wmax,overturn:over,hmax:hmax,eta:eta,zmax:zmax,
+    frac:{propagating:eTot?eProp/eTot:0,trapped:eTot?eTrap/eTot:0,evanescent:eTot?eEvan/eTot:0},
+    spec:spec,opts:o};
+}
+function $(id){return document.getElementById(id);}
+function readOpts(){return{u1:+$("u1").value,n1:+$("n1").value,u2:+$("u2").value,n2:+$("n2").value,
+  hlayer:+$("hlayer").value,width:+$("width").value};}
+var REGIME_TXT={propagating:"🌊 垂直傳播 regime：波能量向上傳播，相位線隨高度向上游傾斜",
+ trapped:"🪤 陷獲 regime：背風波（lee waves）被困在低層，下游形成波列與 rotor 風險區",
+ evanescent:"📉 消散 regime：擾動隨高度衰減，幾乎不形成波列",
+ upper:"↗️ 低層消散、高層傳播：能量主要在高層輻射"};
+function drawField(r){
+  var c=$("field");if(!c||!c.getContext)return;var x=c.getContext("2d");if(!x)return;
+  var W=c.width,H=c.height,L=44,R=10,T=14,B=30,zmax=r.zmax;
+  x.clearRect(0,0,W,H);x.font="12px system-ui";
+  function X(i){return L+i/(NX-1)*(W-L-R);}
+  function Y(z){return H-B-z/zmax*(H-T-B);}
+  x.strokeStyle="#1d4030";x.fillStyle="#93b8a2";
+  for(var z=0;z<=12000;z+=3000){x.beginPath();x.moveTo(L,Y(z));x.lineTo(W-R,Y(z));x.stroke();x.fillText((z/1000)+"km",8,Y(z)+4);}
+  // interface
+  x.strokeStyle="#ffd166";x.setLineDash([6,5]);x.beginPath();
+  x.moveTo(L,Y(r.opts.hlayer*1000));x.lineTo(W-R,Y(r.opts.hlayer*1000));x.stroke();x.setLineDash([]);
+  x.fillStyle="#ffd166";x.fillText("層介面 H",W-84,Y(r.opts.hlayer*1000)-6);
+  // streamlines: base levels displaced by eta
+  var NZ=r.eta.length;
+  for(var lev=0;lev<NZ;lev+=2){var z0=zmax*lev/(NZ-1);
+    x.strokeStyle=lev%8===0?"#8fe3a8":"rgba(120,200,160,.45)";x.beginPath();
+    for(var i=0;i<NX;i++){var zz=Math.max(0,z0+r.eta[lev][i]);
+      if(i===0)x.moveTo(X(i),Y(zz));else x.lineTo(X(i),Y(zz));}x.stroke();}
+  // terrain
+  x.fillStyle="#3d2c17";x.strokeStyle="#c89b5a";x.beginPath();x.moveTo(X(0),Y(0));
+  for(var i2=0;i2<NX;i2++)x.lineTo(X(i2),Y(Math.max(0,terrain[i2])));
+  x.lineTo(X(NX-1),Y(0));x.closePath();x.fill();x.stroke();
+  x.fillStyle="#93b8a2";x.fillText("← 上游        風 →        下游（背風波）→",L+60,H-8);
+}
+function drawScorer(r){
+  var c=$("scorer");if(!c||!c.getContext)return;var x=c.getContext("2d");if(!x)return;
+  var W=c.width,H=c.height,L=70,R=16,T=14,B=30,zmax=12000;
+  var vmax=Math.max(r.l1sq,r.l2sq,r.k0*r.k0)*1.25||1e-6;
+  x.clearRect(0,0,W,H);x.font="12px system-ui";
+  function X(v){return L+v/vmax*(W-L-R);} function Y(z){return H-B-z/zmax*(H-T-B);}
+  x.strokeStyle="#1d4030";x.fillStyle="#93b8a2";
+  for(var z=0;z<=12000;z+=3000){x.beginPath();x.moveTo(L,Y(z));x.lineTo(W-R,Y(z));x.stroke();x.fillText((z/1000)+"km",26,Y(z)+4);}
+  x.strokeStyle="#8fe3a8";x.lineWidth=2.5;x.beginPath();
+  x.moveTo(X(r.l1sq),Y(0));x.lineTo(X(r.l1sq),Y(r.opts.hlayer*1000));
+  x.lineTo(X(r.l2sq),Y(r.opts.hlayer*1000));x.lineTo(X(r.l2sq),Y(zmax));x.stroke();x.lineWidth=1;
+  x.strokeStyle="#ffd166";x.setLineDash([6,5]);x.beginPath();
+  x.moveTo(X(r.k0*r.k0),T);x.lineTo(X(r.k0*r.k0),H-B);x.stroke();x.setLineDash([]);
+  x.fillStyle="#ffd166";x.fillText("k₀²（主地形波數）",Math.min(W-150,X(r.k0*r.k0)+8),T+14);
+  x.fillStyle="#8fe3a8";x.fillText("ℓ²(z)",L+6,T+14);
+  x.fillStyle="#93b8a2";x.fillText("ℓ² (m⁻²) →",W-110,H-8);
+}
+var last=null,terrainKind="bell";
+function rebuildTerrain(){terrain=makeTerrain(terrainKind,+$("ridge").value,+$("width").value);}
+function update(){
+  var o=readOpts();
+  $("v-u1").textContent=o.u1.toFixed(1)+" m/s";$("v-n1").textContent=o.n1.toFixed(3)+" s⁻¹";
+  $("v-u2").textContent=o.u2.toFixed(1)+" m/s";$("v-n2").textContent=o.n2.toFixed(3)+" s⁻¹";
+  $("v-h").textContent=o.hlayer.toFixed(2)+" km";$("v-ridge").textContent=$("ridge").value+" m";
+  $("v-width").textContent=o.width+" km";
+  var r=solve(o,terrain);last=r;
+  $("regime").textContent=REGIME_TXT[r.regime];
+  var msgs=[];
+  if(r.overturn>1)msgs.push("⚠️ |∂η/∂z| 最大 "+r.overturn.toFixed(2)+" > 1：等熵面翻轉，預期波破碎（wave breaking）與強亂流。");
+  else if(r.overturn>0.6)msgs.push("⚠️ 位移梯度 "+r.overturn.toFixed(2)+" 接近 1：接近破碎門檻。");
+  if(r.froude<1)msgs.push("🧱 Froude 數 < 1：低層氣流可能被阻擋（blocking），上游分流、線性理論適用性下降。");
+  if(r.regime==="trapped")msgs.push("🌀 陷獲波列下方可能形成 rotor（水平軸渦旋），為低空亂流熱區（示意）。");
+  $("breaking").textContent=msgs.join(" ")||"目前參數下未達破碎／阻擋門檻（線性教學模型示意）。";
+  $("l1").textContent=(r.l1*1000).toFixed(2)+" ×10⁻³/m";
+  $("l2").textContent=(r.l2*1000).toFixed(2)+" ×10⁻³/m";
+  $("lamz").textContent=isFinite(r.lambdaZ)?(r.lambdaZ/1000).toFixed(2)+" km":"—（消散）";
+  $("froude").textContent=r.froude.toFixed(2);
+  $("wmax").textContent=r.wmax.toFixed(1)+" m/s";
+  $("flux").textContent=r.flux.toFixed(2)+" Pa";
+  $("overturn").textContent=r.overturn.toFixed(2);
+  $("frac").textContent=[r.frac.propagating,r.frac.trapped,r.frac.evanescent]
+    .map(function(f){return Math.round(f*100)+"%";}).join(" / ");
+  drawField(r);drawScorer(r);
+}
+["u1","n1","u2","n2","hlayer"].forEach(function(id){$(id).addEventListener("input",update);});
+["ridge","width"].forEach(function(id){$(id).addEventListener("input",function(){rebuildTerrain();update();});});
+document.querySelectorAll("[data-t]").forEach(function(b){b.addEventListener("click",function(){
+  terrainKind=b.getAttribute("data-t");rebuildTerrain();update();});});
+// draw terrain by dragging
+(function(){var c=$("field"),drawing=false;
+  function pos(e){var r=c.getBoundingClientRect();
+    var px=(e.clientX-r.left)/r.width*c.width, py=(e.clientY-r.top)/r.height*c.height;
+    var L=44,R=10,T=14,B=30;
+    var i=Math.round((px-L)/(c.width-L-R)*(NX-1));
+    var z=(c.height-B-py)/(c.height-T-B)*12000;
+    return{i:Math.max(0,Math.min(NX-1,i)),h:Math.max(0,Math.min(3000,z))};}
+  function sculpt(e){var p=pos(e);
+    for(var d=-6;d<=6;d++){var i=p.i+d;if(i<0||i>=NX)continue;
+      var w=Math.exp(-d*d/8);terrain[i]=terrain[i]*(1-w)+p.h*w;}
+    terrainKind="custom";update();}
+  c.addEventListener("pointerdown",function(e){drawing=true;if(c.setPointerCapture)try{c.setPointerCapture(e.pointerId);}catch(_){}sculpt(e);});
+  c.addEventListener("pointermove",function(e){if(drawing)sculpt(e);});
+  c.addEventListener("pointerup",function(){drawing=false;});
+})();
+rebuildTerrain();update();
+window.__app={scorerSquared:scorerSquared,verticalWavenumber:verticalWavenumber,regimeOf:regimeOf,
+ froude:froude,makeTerrain:makeTerrain,dft:dft,transfer:transfer,solve:solve,
+ getTerrain:function(){return terrain;},setTerrain:function(h){terrain=h;},
+ getLast:function(){return last;},NX:NX,LX:LX};
+</script></body></html>
